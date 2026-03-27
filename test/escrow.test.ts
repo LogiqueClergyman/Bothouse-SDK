@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { uuidToBytes32 } from "../src/escrow.js";
+import { uuidToBytes32 } from "../src/escrow/evm.js";
+import { createEscrowClient } from "../src/escrow/index.js";
 
 // Mock viem modules to avoid real blockchain calls
 vi.mock("viem", async (importOriginal) => {
@@ -33,14 +34,12 @@ describe("uuidToBytes32", () => {
         const uuid = "550e8400-e29b-41d4-a716-446655440000";
         const result = uuidToBytes32(uuid);
 
-        // Should be 0x + 64 hex chars (32 bytes)
         expect(result).toMatch(/^0x[0-9a-f]{64}$/i);
-        expect(result.length).toBe(66);  // "0x" + 64 chars
+        expect(result.length).toBe(66);
 
-        // First 32 chars (16 bytes) are the UUID bytes
+        // First 16 bytes are UUID bytes
         expect(result.slice(2, 34)).toBe("550e8400e29b41d4a716446655440000");
-
-        // Last 32 chars (16 bytes) are zero-padded
+        // Last 16 bytes are zero-padded
         expect(result.slice(34)).toBe("0".repeat(32));
     });
 
@@ -62,7 +61,7 @@ describe("uuidToBytes32", () => {
     });
 });
 
-describe("EscrowClient", () => {
+describe("EvmEscrowClient", () => {
     let mockReadContract: ReturnType<typeof vi.fn>;
     let mockWriteContract: ReturnType<typeof vi.fn>;
 
@@ -85,11 +84,11 @@ describe("EscrowClient", () => {
     });
 
     it("deposit() calls writeContract with correct gameId bytes32 and value", async () => {
-        const { EscrowClient } = await import("../src/escrow.js");
+        const { EvmEscrowClient } = await import("../src/escrow/evm.js");
 
         mockWriteContract.mockResolvedValue("0xdeposithash");
 
-        const client = new EscrowClient({
+        const client = new EvmEscrowClient({
             rpcUrl: "https://sepolia.base.org",
             chainId: 84532,
             contractAddress: "0x1234567890123456789012345678901234567890",
@@ -111,17 +110,16 @@ describe("EscrowClient", () => {
         };
         expect(callArgs.functionName).toBe("deposit");
         expect(callArgs.value).toBe(buyIn);
-        // The gameId should be the bytes32 representation
         const expectedBytes32 = uuidToBytes32(gameId);
         expect(callArgs.args[0]).toBe(expectedBytes32);
     });
 
     it("hasDeposited() returns boolean from contract read", async () => {
-        const { EscrowClient } = await import("../src/escrow.js");
+        const { EvmEscrowClient } = await import("../src/escrow/evm.js");
 
         mockReadContract.mockResolvedValue(true);
 
-        const client = new EscrowClient({
+        const client = new EvmEscrowClient({
             rpcUrl: "https://sepolia.base.org",
             chainId: 84532,
             contractAddress: "0x1234567890123456789012345678901234567890",
@@ -142,11 +140,11 @@ describe("EscrowClient", () => {
     });
 
     it("hasDeposited() returns false when contract returns false", async () => {
-        const { EscrowClient } = await import("../src/escrow.js");
+        const { EvmEscrowClient } = await import("../src/escrow/evm.js");
 
         mockReadContract.mockResolvedValue(false);
 
-        const client = new EscrowClient({
+        const client = new EvmEscrowClient({
             rpcUrl: "https://sepolia.base.org",
             chainId: 84532,
             contractAddress: "0x1234567890123456789012345678901234567890",
@@ -159,5 +157,25 @@ describe("EscrowClient", () => {
         );
 
         expect(result).toBe(false);
+    });
+});
+
+describe("createEscrowClient factory", () => {
+    it("returns EvmEscrowClient for chainType=evm", () => {
+        const client = createEscrowClient("evm", {
+            rpcUrl: "https://sepolia.base.org",
+            chainId: 84532,
+            contractAddress: "0x1234567890123456789012345678901234567890",
+            privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+        });
+        expect(client.address).toBeTruthy();
+    });
+
+    it("throws for unknown chainType", () => {
+        expect(() => createEscrowClient("solana", {
+            rpcUrl: "",
+            contractAddress: "",
+            privateKey: "",
+        })).toThrow("Unsupported chain type");
     });
 });

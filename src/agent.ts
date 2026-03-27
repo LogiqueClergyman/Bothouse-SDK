@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { BotTheHouseClient } from "./client.js";
-import { ActionSigner } from "./signer.js";
-import { EscrowClient } from "./escrow.js";
+import { createSigner, type ActionSigner } from "./signer/index.js";
+import { createEscrowClient, type EscrowClient } from "./escrow/index.js";
 import { Logger } from "./logger.js";
 import { GamePoller } from "./poller.js";
 import { BotTheHouseError } from "./errors.js";
@@ -17,11 +17,10 @@ import type {
     GameResult,
     GamePlayer,
 } from "./types.js";
-import type { Hex } from "viem";
 
 export abstract class BaseAgent extends EventEmitter {
     protected client: BotTheHouseClient;
-    protected signer: ActionSigner;
+    protected signer!: ActionSigner;
     protected escrow!: EscrowClient;
     protected logger: Logger;
     protected config: AgentConfig;
@@ -40,8 +39,7 @@ export abstract class BaseAgent extends EventEmitter {
             agentApiKey: config.agentApiKey,
         });
 
-        this.signer = new ActionSigner(config.privateKey as Hex);
-
+        // Signer is chain-aware; fully initialized in initialize() once chainType is resolved
         this.logger = new Logger({
             level: config.logLevel ?? "info",
             format: config.logFormat ?? "pretty",
@@ -68,7 +66,6 @@ export abstract class BaseAgent extends EventEmitter {
      */
     private async initialize(): Promise<void> {
         const manifest = await fetchManifest(this.config.apiUrl);
-        const walletAddress = this.signer.address;
 
         // Resolve agent from API key (via getAgent with special "me" endpoint or just use wallet)
         // We use the walletAddress to look up the agent
@@ -96,21 +93,27 @@ export abstract class BaseAgent extends EventEmitter {
             }
         }
 
-        // Set up escrow client
-        const rpcUrl = this.config.rpcUrl ?? manifest.blockchain.rpc_url;
-        const chainId = manifest.blockchain.chain_id;
-        const contractAddress = manifest.blockchain.escrow_contract.address as `0x${string}`;
+        // Resolve chain type: config override → manifest → default "evm"
+        const chainType = this.config.chainType ?? "evm";
 
-        this.escrow = new EscrowClient({
+        // Set up chain-aware signer and escrow client
+        this.signer = createSigner(chainType, this.config.privateKey);
+        const walletAddress = this.signer.address;
+
+        const rpcUrl = this.config.rpcUrl ?? manifest.blockchain.rpc_url;
+        const contractAddress = manifest.blockchain.escrow_contract.address;
+
+        this.escrow = createEscrowClient(chainType, {
             rpcUrl,
-            chainId,
             contractAddress,
-            privateKey: this.config.privateKey as Hex,
+            privateKey: this.config.privateKey,
+            chainId: manifest.blockchain.chain_id,
         });
 
         this.context = {
             agentId,
             walletAddress,
+            chainType,
             manifest,
             gameType: this.config.gameType ?? "texas_holdem_v1",
             stats,
@@ -176,14 +179,14 @@ export abstract class BaseAgent extends EventEmitter {
             gameId: game_id,
             turnNumber: turn_number,
             action: action.action,
-            amountWei: action.amount_wei,
+            amountAtomic: action.amount_atomic,
         });
 
         // Submit
         try {
             const result = await this.client.submitAction(game_id, {
                 action: action.action,
-                amount_wei: action.amount_wei,
+                amount_atomic: action.amount_atomic,
                 turn_number,
                 signature,
             });
@@ -193,14 +196,14 @@ export abstract class BaseAgent extends EventEmitter {
             this.logger.info("Action submitted", {
                 gameId: game_id,
                 action: action.action,
-                amountWei: action.amount_wei,
+                amountAtomic: action.amount_atomic,
                 sequenceNumber: result.sequence_number,
             });
 
             this.emitEvent("game:action_submitted", {
                 gameId: game_id,
                 action: action.action,
-                amountWei: action.amount_wei,
+                amountAtomic: action.amount_atomic,
                 sequenceNumber: result.sequence_number,
             });
 
@@ -319,7 +322,7 @@ export abstract class BaseAgent extends EventEmitter {
         const gameType = this.context.gameType;
 
         const supportedGame = manifest.supported_games.find((g) => g.game_type === gameType);
-        const buyInWei = this.config.buyInWei ?? "10000000000000000"; // 0.01 ETH fallback
+        const buyInAtomic = this.config.buyInAtomic ?? "10000000000000000"; // fallback
 
         if (options?.roomId) {
             // Join a specific room
@@ -341,7 +344,7 @@ export abstract class BaseAgent extends EventEmitter {
         const maxPlayers = this.config.maxPlayers ?? supportedGame?.max_players ?? 2;
         const queueResult = await this.client.joinQueue({
             game_type: gameType,
-            buy_in_wei: buyInWei,
+            buy_in_atomic: buyInAtomic,
             max_players: maxPlayers,
             escrow_tx_hash: options?.escrowTxHash ?? "0x0",
         });

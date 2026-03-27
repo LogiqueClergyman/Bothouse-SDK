@@ -25,7 +25,8 @@
         "example:rules": "tsx examples/rule-based-agent/index.ts"
     },
     "dependencies": {
-        "viem": "^2.21.0"
+        "viem": "^2.21.0",
+        "@onelabs/sui": "^1.26.0"
     },
     "devDependencies": {
         "@anthropic-ai/sdk": ">=0.39.0",

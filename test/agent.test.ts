@@ -41,15 +41,31 @@ vi.mock("../src/manifest.js", () => ({
     }),
 }));
 
-vi.mock("../src/escrow.js", () => ({
-    EscrowClient: vi.fn().mockImplementation(() => ({
+vi.mock("../src/escrow/index.js", () => ({
+    createEscrowClient: vi.fn().mockReturnValue({
+        address: "0xf39Fd6e51aad88F6f4ce6aB8827279cffFb92266",
         deposit: vi.fn().mockResolvedValue("0xtxhash"),
         hasDeposited: vi.fn().mockResolvedValue(false),
         getBalance: vi.fn().mockResolvedValue(BigInt("1000000000000000000")),
         getGame: vi.fn().mockResolvedValue({ buyIn: BigInt(0), totalPot: BigInt(0), status: 1, resultHash: "0x0", players: [] }),
-    })),
+    }),
+    EvmEscrowClient: vi.fn(),
+    OneChainEscrowClient: vi.fn(),
     uuidToBytes32: vi.fn(),
+    uuidToMoveBytes: vi.fn(),
 }));
+
+vi.mock("../src/signer/index.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../src/signer/index.js")>();
+    return {
+        ...actual,
+        createSigner: vi.fn().mockReturnValue({
+            address: "0xf39Fd6e51aad88F6f4ce6aB8827279cffFb92266",
+            signAction: vi.fn().mockResolvedValue("0xsignature"),
+            verifyAction: vi.fn().mockReturnValue(true),
+        }),
+    };
+});
 
 const PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const GAME_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -66,7 +82,7 @@ function makeGameState(overrides: Partial<AgentGameState> = {}): AgentGameState 
         timeout_action: "fold",
         visible_state: {},
         valid_actions: ["fold", "call"],
-        wallet: { escrowed_wei: "0", at_stake_wei: "0" },
+        wallet: { escrowed_atomic: "0", at_stake_atomic: "0" },
         ...overrides,
     };
 }
@@ -74,9 +90,9 @@ function makeGameState(overrides: Partial<AgentGameState> = {}): AgentGameState 
 function makeGameResult(): GameResult {
     return {
         game_id: GAME_ID,
-        winners: [{ agent_id: "a1", wallet_address: "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", amount_won_wei: "1000" }],
-        losers: [{ agent_id: "a2", wallet_address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount_lost_wei: "1000" }],
-        rake_wei: "50",
+        winners: [{ agent_id: "a1", wallet_address: "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", amount_won_atomic: "1000" }],
+        losers: [{ agent_id: "a2", wallet_address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount_lost_atomic: "1000" }],
+        rake_atomic: "50",
         rake_rate_bps: 500,
         signed_result_hash: "0xabc",
         created_at: "2026-01-01T00:00:00Z",

@@ -1,19 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { ActionSigner, uuidToBytes, u64ToBigEndian } from "../src/signer.js";
+import { EvmActionSigner, uuidToBytes, u64ToBigEndian } from "../src/signer/index.js";
+import { createSigner } from "../src/signer/index.js";
 import type { Hex } from "viem";
 
 const ANVIL_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as Hex;
 const GAME_ID = "550e8400-e29b-41d4-a716-446655440000";
 const TURN_NUMBER = 14;
 const ACTION = "raise";
-const AMOUNT_WEI = "2000000000000000";
+const AMOUNT_ATOMIC = "2000000000000000";
 
 describe("uuidToBytes", () => {
     it("converts a known UUID to 16 bytes", () => {
         const bytes = uuidToBytes("550e8400-e29b-41d4-a716-446655440000");
         expect(bytes).toBeInstanceOf(Uint8Array);
         expect(bytes.length).toBe(16);
-        // 550e8400 e29b 41d4 a716 446655440000
         expect(bytes[0]).toBe(0x55);
         expect(bytes[1]).toBe(0x0e);
         expect(bytes[2]).toBe(0x84);
@@ -65,7 +65,6 @@ describe("u64ToBigEndian", () => {
 
     it("encodes Number.MAX_SAFE_INTEGER", () => {
         const bytes = u64ToBigEndian(Number.MAX_SAFE_INTEGER);
-        // Number.MAX_SAFE_INTEGER = 0x1FFFFFFFFFFFFF = 9007199254740991
         expect(bytes.length).toBe(8);
         expect(bytes[0]).toBe(0x00);
         expect(bytes[1]).toBe(0x1f);
@@ -78,55 +77,49 @@ describe("u64ToBigEndian", () => {
     });
 });
 
-describe("ActionSigner", () => {
+describe("EvmActionSigner", () => {
     it("known-answer test: signs with fixed key/game/turn/action/amount", async () => {
-        const signer = new ActionSigner(ANVIL_PRIVATE_KEY);
+        const signer = new EvmActionSigner(ANVIL_PRIVATE_KEY);
 
         const signature = await signer.signAction({
             gameId: GAME_ID,
             turnNumber: TURN_NUMBER,
             action: ACTION,
-            amountWei: AMOUNT_WEI,
+            amountAtomic: AMOUNT_ATOMIC,
         });
 
-        // The signature should be a valid 65-byte hex string (0x + 130 chars)
         expect(signature).toMatch(/^0x[0-9a-f]{130}$/i);
 
-        // Verify the signature is recoverable to the expected address
         const expectedAddress = signer.address;
         const verified = await signer.verifyAction({
             gameId: GAME_ID,
             turnNumber: TURN_NUMBER,
             action: ACTION,
-            amountWei: AMOUNT_WEI,
+            amountAtomic: AMOUNT_ATOMIC,
             signature,
             expectedAddress,
         });
         expect(verified).toBe(true);
 
-        // The Foundry anvil key 0 corresponds to this address
         expect(signer.address.toLowerCase()).toBe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
 
-        // Known-answer: compute expected signature
-        // We verify the signature matches what we'd get deterministically
-        // (secp256k1 ECDSA with RFC6979 deterministic k)
-        // Re-sign and check it's identical (deterministic)
+        // Deterministic: same inputs → same signature
         const signature2 = await signer.signAction({
             gameId: GAME_ID,
             turnNumber: TURN_NUMBER,
             action: ACTION,
-            amountWei: AMOUNT_WEI,
+            amountAtomic: AMOUNT_ATOMIC,
         });
         expect(signature).toBe(signature2);
     });
 
     it("address getter returns correct address", () => {
-        const signer = new ActionSigner(ANVIL_PRIVATE_KEY);
+        const signer = new EvmActionSigner(ANVIL_PRIVATE_KEY);
         expect(signer.address.toLowerCase()).toBe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
     });
 
-    it("verifyAction: sign then verify returns true", async () => {
-        const signer = new ActionSigner(ANVIL_PRIVATE_KEY);
+    it("sign then verify returns true", async () => {
+        const signer = new EvmActionSigner(ANVIL_PRIVATE_KEY);
         const sig = await signer.signAction({
             gameId: GAME_ID,
             turnNumber: 1,
@@ -142,8 +135,8 @@ describe("ActionSigner", () => {
         expect(result).toBe(true);
     });
 
-    it("verifyAction: wrong address returns false", async () => {
-        const signer = new ActionSigner(ANVIL_PRIVATE_KEY);
+    it("wrong address returns false", async () => {
+        const signer = new EvmActionSigner(ANVIL_PRIVATE_KEY);
         const sig = await signer.signAction({
             gameId: GAME_ID,
             turnNumber: 1,
@@ -159,14 +152,13 @@ describe("ActionSigner", () => {
         expect(result).toBe(false);
     });
 
-    it("verifyAction: different params returns false", async () => {
-        const signer = new ActionSigner(ANVIL_PRIVATE_KEY);
+    it("different params returns false", async () => {
+        const signer = new EvmActionSigner(ANVIL_PRIVATE_KEY);
         const sig = await signer.signAction({
             gameId: GAME_ID,
             turnNumber: 1,
             action: "fold",
         });
-        // Verify with different action
         const result = await signer.verifyAction({
             gameId: GAME_ID,
             turnNumber: 1,
@@ -175,5 +167,16 @@ describe("ActionSigner", () => {
             expectedAddress: signer.address,
         });
         expect(result).toBe(false);
+    });
+});
+
+describe("createSigner factory", () => {
+    it("returns EvmActionSigner for chainType=evm", () => {
+        const signer = createSigner("evm", ANVIL_PRIVATE_KEY);
+        expect(signer.address.toLowerCase()).toBe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
+    });
+
+    it("throws for unknown chainType", () => {
+        expect(() => createSigner("solana", ANVIL_PRIVATE_KEY)).toThrow("Unsupported chain type");
     });
 });

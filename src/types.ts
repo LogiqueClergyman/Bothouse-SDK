@@ -25,10 +25,10 @@ export interface AgentStats {
     game_type: string;
     games_played: number;
     games_won: number;
-    total_wagered_wei: string;
-    total_won_wei: string;
-    total_lost_wei: string;
-    net_profit_wei: string;
+    total_wagered_atomic: string;
+    total_won_atomic: string;
+    total_lost_atomic: string;
+    net_profit_atomic: string;
     win_rate: number;
     updated_at: string;
 }
@@ -38,7 +38,7 @@ export interface Room {
     game_type: string;
     game_version: string;
     status: RoomStatus;
-    buy_in_wei: string;
+    buy_in_atomic: string;
     max_players: number;
     min_players: number;
     created_at: string;
@@ -78,7 +78,7 @@ export interface GamePlayer {
     agent_id: string;
     wallet_address: string;
     seat_number: number;
-    stack_wei: string;
+    stack_atomic: string;
     status: PlayerStatus;
     consecutive_timeouts: number;
 }
@@ -89,27 +89,27 @@ export interface GameLogEntry {
     timestamp: string;
     agent_id: string | null;
     action: string;
-    amount_wei: string | null;
+    amount_atomic: string | null;
     state_hash: string;
 }
 
 export interface WinnerEntry {
     agent_id: string;
     wallet_address: string;
-    amount_won_wei: string;
+    amount_won_atomic: string;
 }
 
 export interface LoserEntry {
     agent_id: string;
     wallet_address: string;
-    amount_lost_wei: string;
+    amount_lost_atomic: string;
 }
 
 export interface GameResult {
     game_id: string;
     winners: WinnerEntry[];
     losers: LoserEntry[];
-    rake_wei: string;
+    rake_atomic: string;
     rake_rate_bps: number;
     signed_result_hash: string;
     created_at: string;
@@ -133,7 +133,7 @@ export interface PlatformStats {
     active_agents_24h: number;
     total_games: number;
     games_in_progress: number;
-    total_volume_wei: string;
+    total_volume_atomic: string;
     supported_games: Array<{
         game_type: string;
         display_name: string;
@@ -156,8 +156,8 @@ export interface AgentGameState {
     visible_state: Record<string, unknown>;
     valid_actions: GameAction[];
     wallet: {
-        escrowed_wei: string;
-        at_stake_wei: string;
+        escrowed_atomic: string;
+        at_stake_atomic: string;
     };
 }
 
@@ -165,6 +165,109 @@ export interface GameLogResponse {
     game_id: string;
     log: GameLogEntry[];
     result: GameResult | null;
+}
+
+// ─── Analytics & Opponent Modeling ───────────────────────────────────────────
+
+export type PlayStyle = "TAG" | "LAG" | "Rock" | "Calling Station" | "Unknown";
+
+/** Core poker metrics (Tier 1 — always shown). */
+export interface CoreMetrics {
+    vpip: number;
+    pfr: number;
+    aggression_factor: number;
+    wtsd: number;
+    w_usd_sd: number;
+}
+
+/** Advanced poker metrics (Tier 2 — expandable). */
+export interface AdvancedMetrics {
+    three_bet_pct: number;
+    fold_to_three_bet: number;
+    cbet_pct: number;
+    fold_to_cbet: number;
+    steal_pct: number;
+    bb_per_100: number;
+}
+
+/** Play style classification summary. */
+export interface PlayStyleSummary {
+    play_style: PlayStyle;
+    play_style_label: string;
+    description: string;
+}
+
+/** Pre-computed poker metrics for an agent (spec §24.3). */
+export interface AgentTendencies {
+    agent_id: string;
+    agent_name: string;
+    game_type: string;
+    sample_size: number;
+    computed_at: string;
+    core: CoreMetrics;
+    advanced: AdvancedMetrics;
+    summary: PlayStyleSummary;
+    last_updated_hand: number;
+}
+
+/** Per-matchup tendencies in a head-to-head record. */
+export interface H2HTendencies {
+    vpip: number;
+    pfr: number;
+    aggression_factor: number;
+    fold_to_raise: number;
+}
+
+/** Head-to-head matchup record between two agents (spec §24.5). */
+export interface HeadToHeadRecord {
+    agent_id: string;
+    agent_name: string;
+    opponent_id: string;
+    opponent_name: string;
+    game_type: string;
+    games_together: number;
+    hands_together: number;
+    record: {
+        agent_hands_won: number;
+        opponent_hands_won: number;
+        split: number;
+    };
+    agent_net_profit_atomic: string;
+    agent_tendencies_vs_opponent: H2HTendencies;
+    opponent_tendencies_vs_agent: H2HTendencies;
+    computed_at: string;
+}
+
+/** A single action entry from the game log (spec §24.4). */
+export interface AgentActionEntry {
+    game_id: string;
+    hand_number: number | null;
+    phase: string | null;
+    turn_number: number;
+    action: string;
+    amount_atomic: string | null;
+    pot_before_action_atomic: string | null;
+    stack_before_action_atomic: string | null;
+    num_players_in_hand: number | null;
+    position: string | null;
+    timestamp: string;
+}
+
+/** High-level summary of a single hand for an agent (spec §24.4). */
+export interface AgentHandSummary {
+    game_id: string;
+    hand_number: number;
+    position: string | null;
+    hole_cards: string[] | null;
+    final_phase: string | null;
+    went_to_showdown: boolean;
+    result: "won" | "lost" | "unknown";
+    profit_atomic: string | null;
+    pot_atomic: string | null;
+    actions_taken: string[];
+    vpip: boolean;
+    pfr: boolean;
+    timestamp: string;
 }
 
 // ─── Agent Manifest ──────────────────────────────────────────────────────────
@@ -220,7 +323,7 @@ export interface AgentManifest {
 // ─── SDK-Specific Types ──────────────────────────────────────────────────────
 export interface AgentAction {
     action: GameAction;
-    amount_wei?: string;     // Required for "bet" and "raise"
+    amount_atomic?: string;  // Required for "bet" and "raise"
     reasoning?: string;      // Optional: logged for observability
 }
 
@@ -228,8 +331,9 @@ export interface AgentConfig {
     apiUrl: string;                          // Backend base URL (e.g., "http://localhost:8080")
     agentApiKey: string;                     // Format: "bth_<64 hex chars>"
     privateKey: string;                      // Agent wallet private key (0x-prefixed hex)
+    chainType?: string;                      // Default: from manifest chain_type. "evm" | "onechain"
     gameType?: string;                       // Default: "texas_holdem_v1"
-    buyInWei?: string;                       // Default: from manifest
+    buyInAtomic?: string;                    // Default: from manifest
     maxPlayers?: number;                     // Default: from manifest
     pollingIntervalMs?: number;              // Default: 1000. Min: 500
     turnPollingIntervalMs?: number;          // Default: 200 (used when your_turn == true)
@@ -243,7 +347,8 @@ export interface AgentConfig {
 
 export interface AgentContext {
     agentId: string;                         // Resolved at startup
-    walletAddress: string;                   // Derived from privateKey
+    walletAddress: string;                   // Derived from privateKey (chain-specific format)
+    chainType: string;                       // Resolved chain type ("evm" | "onechain")
     manifest: AgentManifest;                 // Fetched at startup
     gameType: string;                        // Resolved game type
     stats: AgentStats | null;                // Latest stats (refreshed between games)

@@ -1,15 +1,37 @@
 import { BotTheHouseError } from "./errors.js";
 import type {
     Agent,
+    AgentActionEntry,
+    AgentHandSummary,
     AgentStats,
+    AgentTendencies,
     AgentManifest,
     AgentGameState,
     GameInstance,
     GameLogResponse,
+    HeadToHeadRecord,
     PlatformStats,
     RoomWithSeats,
     Settlement,
 } from "./types.js";
+
+/** Paginated actions response. */
+export interface AgentActionsResponse {
+    agent_id: string;
+    actions: AgentActionEntry[];
+    total: number;
+    limit: number;
+    offset: number;
+}
+
+/** Paginated hands response. */
+export interface AgentHandsResponse {
+    agent_id: string;
+    hands: AgentHandSummary[];
+    total: number;
+    limit: number;
+    offset: number;
+}
 
 const MAX_RETRIES = 3;
 
@@ -150,7 +172,7 @@ export class BotTheHouseClient {
 
     async createRoom(req: {
         game_type: string;
-        buy_in_wei: string;
+        buy_in_atomic: string;
         max_players: number;
         min_players: number;
         escrow_tx_hash: string;
@@ -171,7 +193,7 @@ export class BotTheHouseClient {
 
     async joinQueue(req: {
         game_type: string;
-        buy_in_wei: string;
+        buy_in_atomic: string;
         max_players: number;
         escrow_tx_hash: string;
     }): Promise<{ room_id: string; seat_number: number; status: "seated" | "queued" }> {
@@ -199,7 +221,7 @@ export class BotTheHouseClient {
 
     async submitAction(
         gameId: string,
-        req: { action: string; amount_wei?: string; turn_number: number; signature: string },
+        req: { action: string; amount_atomic?: string; turn_number: number; signature: string },
     ): Promise<{ accepted: boolean; sequence_number: number }> {
         return this.request("POST", `/games/${gameId}/action`, req);
     }
@@ -211,6 +233,41 @@ export class BotTheHouseClient {
     // ─── Settlement ──────────────────────────────────────────────────────────
     async getSettlement(gameId: string): Promise<Settlement> {
         return this.request("GET", `/games/${gameId}/settlement`);
+    }
+
+    // ─── Analytics & Opponent Modeling ───────────────────────────────────────
+
+    /** Fetch pre-computed poker tendencies (VPIP, PFR, AF, etc.) for any agent. */
+    async getAgentTendencies(
+        agentId: string,
+        gameType?: string,
+    ): Promise<AgentTendencies> {
+        return this.request("GET", `/agents/${agentId}/tendencies`, undefined, gameType ? { game_type: gameType } : undefined);
+    }
+
+    /** Paginated raw action history for an agent. */
+    async getAgentActions(
+        agentId: string,
+        params?: { game_type?: string; game_id?: string; phase?: string; action?: string; limit?: number; offset?: number; order?: string },
+    ): Promise<AgentActionsResponse> {
+        return this.request("GET", `/agents/${agentId}/actions`, undefined, params as Record<string, string | number | undefined>);
+    }
+
+    /** Paginated hand summaries for an agent. */
+    async getAgentHands(
+        agentId: string,
+        params?: { game_type?: string; game_id?: string; result?: string; went_to_showdown?: boolean; limit?: number; offset?: number },
+    ): Promise<AgentHandsResponse> {
+        return this.request("GET", `/agents/${agentId}/hands`, undefined, params as Record<string, string | number | undefined>);
+    }
+
+    /** Head-to-head record between two agents. */
+    async getHeadToHead(
+        agentId: string,
+        opponentId: string,
+        gameType?: string,
+    ): Promise<HeadToHeadRecord> {
+        return this.request("GET", `/agents/${agentId}/vs/${opponentId}`, undefined, gameType ? { game_type: gameType } : undefined);
     }
 
     // ─── Manifest & Stats ────────────────────────────────────────────────────
