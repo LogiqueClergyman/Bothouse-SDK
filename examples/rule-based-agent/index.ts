@@ -26,7 +26,7 @@ class RuleBasedAgent extends BaseAgent {
         const hand = this.classifyHoleCards(holeCards);
 
         if (PREMIUM.includes(hand)) {
-            if (valid.includes("raise")) return { action: "raise", amount_wei: (bigBlind * 3n).toString() };
+            if (valid.includes("raise")) return { action: "raise", amount_atomic: (bigBlind * 3n).toString() };
             if (valid.includes("call")) return { action: "call" };
         }
         if (STRONG.includes(hand)) {
@@ -46,7 +46,7 @@ class RuleBasedAgent extends BaseAgent {
         // Simplified: bet half pot with any hand, check or fold otherwise
         if (valid.includes("bet")) {
             const betSize = pot / 2n > bigBlind ? pot / 2n : bigBlind;
-            return { action: "bet", amount_wei: betSize.toString() };
+            return { action: "bet", amount_atomic: betSize.toString() };
         }
         if (valid.includes("check")) return { action: "check" };
         if (valid.includes("call")) return { action: "call" };

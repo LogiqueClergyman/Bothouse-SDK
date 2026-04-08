@@ -24,7 +24,7 @@ class ClaudePokerAgent extends BaseAgent {
         const text = response.content[0].type === "text" ? response.content[0].text : "";
         const parsed = this.parseAction(text, state);
 
-        this.gameHistory.push(`Turn ${state.turn_number}: ${parsed.action}${parsed.amount_wei ? ` ${parsed.amount_wei}` : ""}`);
+        this.gameHistory.push(`Turn ${state.turn_number}: ${parsed.action}${parsed.amount_atomic ? ` ${parsed.amount_atomic}` : ""}`);
 
         return {
             ...parsed,
@@ -59,13 +59,13 @@ class ClaudePokerAgent extends BaseAgent {
             return { action: "fold" };
         }
 
-        const amountWei = match[2];
-        if ((action === "bet" || action === "raise") && !amountWei) {
+        const amountAtomic = match[2];
+        if ((action === "bet" || action === "raise") && !amountAtomic) {
             const bigBlind = BigInt(state.visible_state.big_blind as string ?? "0");
-            return { action, amount_wei: bigBlind.toString() };
+            return { action, amount_atomic: bigBlind.toString() };
         }
 
-        return { action, amount_wei: amountWei };
+        return { action, amount_atomic: amountAtomic };
     }
 }
 

@@ -1,13 +1,14 @@
+import { createRequire } from "node:module";
 import type { ActionSigner } from "./index.js";
 import { uuidToBytes, u64ToBigEndian } from "./index.js";
+
+const require = createRequire(import.meta.url);
 
 export class OneChainActionSigner implements ActionSigner {
     private keypair: any;  // Ed25519Keypair from @onelabs/sui
     private _address: string;
 
     constructor(privateKey: string) {
-        // Dynamic require to avoid loading @onelabs/sui in non-OneChain deployments.
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { Ed25519Keypair } = require("@onelabs/sui/keypairs/ed25519");
         const secretBytes = Buffer.from(privateKey.replace(/^0x/, ""), "hex");
         this.keypair = Ed25519Keypair.fromSecretKey(secretBytes);
@@ -36,23 +37,17 @@ export class OneChainActionSigner implements ActionSigner {
     }): Promise<string> {
         const { createHash } = await import("crypto");
 
-        const parts = [
-            uuidToBytes(params.gameId),
-            u64ToBigEndian(params.turnNumber),
+        const parts: Buffer[] = [
+            Buffer.from(uuidToBytes(params.gameId)),
+            Buffer.from(u64ToBigEndian(params.turnNumber)),
             Buffer.from(params.action, "utf8"),
             Buffer.from(params.amountAtomic ?? "", "utf8"),
         ];
-        const totalLen = parts.reduce((acc, p) => acc + p.length, 0);
-        const payload = Buffer.alloc(totalLen);
-        let offset = 0;
-        for (const p of parts) {
-            p.copy(payload, offset);
-            offset += p.length;
-        }
+        const payload = Buffer.concat(parts);
 
         const digest = createHash("sha256").update(payload).digest();
-        const { signature } = await this.keypair.sign(digest);
-        return "0x" + Buffer.from(signature).toString("hex");
+        const sigBytes: Uint8Array = await this.keypair.sign(digest);
+        return "0x" + Buffer.from(sigBytes).toString("hex");
     }
 
     async verifyAction(params: {
@@ -70,20 +65,14 @@ export class OneChainActionSigner implements ActionSigner {
             return false;
         }
         // For self-verification (testing), reconstruct and verify
-        const { createHash } = require("crypto");
-        const parts = [
-            uuidToBytes(params.gameId),
-            u64ToBigEndian(params.turnNumber),
+        const { createHash } = await import("crypto");
+        const parts: Buffer[] = [
+            Buffer.from(uuidToBytes(params.gameId)),
+            Buffer.from(u64ToBigEndian(params.turnNumber)),
             Buffer.from(params.action, "utf8"),
             Buffer.from(params.amountAtomic ?? "", "utf8"),
         ];
-        const totalLen = parts.reduce((acc: number, p: Uint8Array) => acc + p.length, 0);
-        const payload = Buffer.alloc(totalLen);
-        let offset = 0;
-        for (const p of parts) {
-            Buffer.from(p).copy(payload, offset);
-            offset += p.length;
-        }
+        const payload = Buffer.concat(parts);
         const digest = createHash("sha256").update(payload).digest();
         const sigBytes = Buffer.from(params.signature.replace(/^0x/, ""), "hex");
         try {

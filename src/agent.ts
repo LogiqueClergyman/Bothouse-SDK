@@ -346,7 +346,7 @@ export abstract class BaseAgent extends EventEmitter {
             game_type: gameType,
             buy_in_atomic: buyInAtomic,
             max_players: maxPlayers,
-            escrow_tx_hash: options?.escrowTxHash ?? "0x0",
+            escrow_tx_hash: options?.escrowTxHash,
         });
 
         this.logger.info("Joined queue", {
@@ -358,6 +358,31 @@ export abstract class BaseAgent extends EventEmitter {
             roomId: queueResult.room_id,
             seatNumber: queueResult.seat_number,
         });
+
+        if (queueResult.status === "queued" && this.config.autoDeposit) {
+            const buyIn = BigInt(buyInAtomic);
+            const digest = await this.escrow.deposit(queueResult.room_id, buyIn);
+            this.logger.info("Escrow deposited", {
+                roomId: queueResult.room_id,
+                buyInAtomic,
+                digest,
+            });
+            this.emitEvent("escrow:deposited", {
+                roomId: queueResult.room_id,
+                buyInAtomic,
+                digest,
+            });
+
+            const joined = await this.client.joinRoom(queueResult.room_id, digest);
+            this.logger.info("Joined room", {
+                roomId: queueResult.room_id,
+                seatNumber: joined.seat_number,
+            });
+            this.emitEvent("game:joined", {
+                roomId: queueResult.room_id,
+                seatNumber: joined.seat_number,
+            });
+        }
 
         return await this.waitForGame(queueResult.room_id);
     }

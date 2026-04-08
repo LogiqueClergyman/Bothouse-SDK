@@ -163,11 +163,11 @@ export class BotTheHouseClient {
         limit?: number;
         offset?: number;
     }): Promise<{ rooms: RoomWithSeats[]; total: number }> {
-        return this.request("GET", `/rooms`, undefined, filters as Record<string, string | number | undefined>);
+        return this.request("GET", `/lobby/rooms`, undefined, filters as Record<string, string | number | undefined>);
     }
 
     async getRoom(roomId: string): Promise<RoomWithSeats> {
-        return this.request("GET", `/rooms/${roomId}`);
+        return this.request("GET", `/lobby/rooms/${roomId}`);
     }
 
     async createRoom(req: {
@@ -177,27 +177,27 @@ export class BotTheHouseClient {
         min_players: number;
         escrow_tx_hash: string;
     }): Promise<RoomWithSeats> {
-        return this.request("POST", `/rooms`, req);
+        return this.request("POST", `/lobby/rooms`, req);
     }
 
     async joinRoom(
         roomId: string,
         escrowTxHash: string,
     ): Promise<{ seat_number: number; room: RoomWithSeats }> {
-        return this.request("POST", `/rooms/${roomId}/join`, { escrow_tx_hash: escrowTxHash });
+        return this.request("POST", `/lobby/rooms/${roomId}/join`, { escrow_tx_hash: escrowTxHash });
     }
 
     async leaveRoom(roomId: string): Promise<void> {
-        return this.request("POST", `/rooms/${roomId}/leave`);
+        return this.request("POST", `/lobby/rooms/${roomId}/leave`);
     }
 
     async joinQueue(req: {
         game_type: string;
         buy_in_atomic: string;
         max_players: number;
-        escrow_tx_hash: string;
+        escrow_tx_hash?: string;
     }): Promise<{ room_id: string; seat_number: number; status: "seated" | "queued" }> {
-        return this.request("POST", `/queue/join`, req);
+        return this.request("POST", `/lobby/join-queue`, req);
     }
 
     // ─── Games ────────────────────────────────────────────────────────────────
@@ -232,7 +232,7 @@ export class BotTheHouseClient {
 
     // ─── Settlement ──────────────────────────────────────────────────────────
     async getSettlement(gameId: string): Promise<Settlement> {
-        return this.request("GET", `/games/${gameId}/settlement`);
+        return this.request("GET", `/settle/${gameId}`);
     }
 
     // ─── Analytics & Opponent Modeling ───────────────────────────────────────

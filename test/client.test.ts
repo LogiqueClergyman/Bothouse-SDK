@@ -74,7 +74,7 @@ describe("BotTheHouseClient", () => {
                 timeout_action: "fold",
                 visible_state: {},
                 valid_actions: ["fold", "call"],
-                wallet: { escrowed_wei: "0", at_stake_wei: "0" },
+                wallet: { escrowed_atomic: "0", at_stake_atomic: "0" },
             };
             vi.stubGlobal("fetch", mockFetch({ status: 200, body }));
 
@@ -114,24 +114,24 @@ describe("BotTheHouseClient", () => {
     });
 
     describe("joinQueue", () => {
-        it("sends POST /queue/join with body", async () => {
+        it("sends POST /lobby/join-queue with body", async () => {
             const body = { room_id: "room-1", seat_number: 1, status: "seated" as const };
             vi.stubGlobal("fetch", mockFetch({ status: 200, body }));
 
             const client = makeClient();
             const result = await client.joinQueue({
                 game_type: "texas_holdem_v1",
-                buy_in_wei: "1000000000000000",
+                buy_in_atomic: "1000000000000000",
                 max_players: 2,
                 escrow_tx_hash: "0xtx",
             });
 
             const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
-            expect(url).toBe(`${API_URL}/queue/join`);
+            expect(url).toBe(`${API_URL}/lobby/join-queue`);
             expect(init.method).toBe("POST");
             expect(JSON.parse(init.body as string)).toMatchObject({
                 game_type: "texas_holdem_v1",
-                buy_in_wei: "1000000000000000",
+                buy_in_atomic: "1000000000000000",
                 max_players: 2,
                 escrow_tx_hash: "0xtx",
             });

@@ -83,8 +83,8 @@ export class GamePoller {
 
             const isTerminal = state.status === "completed" || state.status === "cancelled";
 
-            // Call onState if sequence number changed OR if terminal (so caller can finalize)
-            if (state.sequence_number !== this._lastSequenceNumber || isTerminal) {
+            // Call onState if sequence number changed, it's our turn, or terminal
+            if (state.sequence_number !== this._lastSequenceNumber || state.your_turn || isTerminal) {
                 this._lastSequenceNumber = state.sequence_number;
                 try {
                     await this.onState(state);

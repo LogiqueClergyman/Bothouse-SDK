@@ -15,7 +15,7 @@ function makeState(overrides: Partial<AgentGameState> = {}): AgentGameState {
         timeout_action: "fold",
         visible_state: {},
         valid_actions: ["fold", "call"],
-        wallet: { escrowed_wei: "0", at_stake_wei: "0" },
+        wallet: { escrowed_atomic: "0", at_stake_atomic: "0" },
         ...overrides,
     };
 }

@@ -8,7 +8,7 @@ class RandomAgent extends BaseAgent {
         // For bet/raise, use minimum: big blind
         if (action === "bet" || action === "raise") {
             const bigBlind = BigInt(state.visible_state.big_blind as string ?? "0");
-            return { action, amount_wei: bigBlind.toString() };
+            return { action, amount_atomic: bigBlind.toString() };
         }
 
         return { action };
