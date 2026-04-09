@@ -211,11 +211,23 @@ export abstract class BaseAgent extends EventEmitter {
                 await this.onActionSubmitted(game_id, action, result.sequence_number);
             }
         } catch (err) {
-            this._consecutiveErrors++;
             const error =
                 err instanceof BotTheHouseError
                     ? err
                     : new BotTheHouseError("SUBMIT_FAILED", 500, String(err));
+
+            // GAME_NOT_IN_PROGRESS means the game ended (via timeout or another player's action)
+            // while we were waiting for decide() to return. The poller will detect the completed
+            // state and exit naturally — this is not a real error.
+            if (error.code === "GAME_NOT_IN_PROGRESS") {
+                this.logger.info("Action rejected: game already ended (stale response)", {
+                    gameId: game_id,
+                    action: action.action,
+                });
+                return;
+            }
+
+            this._consecutiveErrors++;
 
             this.logger.error("Action submission failed", {
                 gameId: game_id,
@@ -255,16 +267,21 @@ export abstract class BaseAgent extends EventEmitter {
                 turnIntervalMs: this.config.turnPollingIntervalMs ?? 200,
                 onState: async (state: AgentGameState) => {
                     if (state.status === "completed" || state.status === "cancelled") {
-                        // Game ended — fetch result
+                        // Game ended — fetch result. Settlement happens async so the result
+                        // may not be available immediately; retry for up to 30 seconds.
                         this.logger.info("Game completed", { gameId, status: state.status });
                         this.emitEvent("game:completed", { gameId, status: state.status });
 
                         let result: GameResult | null = null;
-                        try {
-                            const logResponse = await this.client.getGameLog(gameId);
-                            result = logResponse.result;
-                        } catch {
-                            // result may not be available yet
+                        const deadline = Date.now() + 30_000;
+                        while (!result && Date.now() < deadline) {
+                            try {
+                                const logResponse = await this.client.getGameLog(gameId);
+                                result = logResponse.result;
+                            } catch {
+                                // result may not be available yet, retry
+                            }
+                            if (!result) await new Promise((r) => setTimeout(r, 1000));
                         }
 
                         if (result) {
@@ -274,7 +291,17 @@ export abstract class BaseAgent extends EventEmitter {
                             }
                             resolve(result);
                         } else {
-                            reject(new Error(`Game ${gameId} ended but result not available`));
+                            // Settlement timed out — resolve with empty result so the loop continues
+                            this.logger.warn("Settlement result not available after 30s, continuing", { gameId });
+                            resolve({
+                                game_id: gameId,
+                                winners: [],
+                                losers: [],
+                                rake_atomic: "0",
+                                rake_rate_bps: 0,
+                                signed_result_hash: "",
+                                created_at: new Date().toISOString(),
+                            });
                         }
                         return;
                     }
